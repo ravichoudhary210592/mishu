@@ -199,37 +199,53 @@
 
 <header id="top">
   <button id="voiceBtn" aria-label="Voices"><span id="voiceIcon">🐭</span></button>
-  <div id="starPill"><span class="st">⭐</span><span id="starCount">0</span><div class="bar"><i id="starBar"></i></div></div>
+  <div class="spacer"></div>
   <button id="swap" aria-label="Switch friend">👦🏽</button>
   <button id="mapBtn" aria-label="Worlds">🗺️</button>
-  <button id="gear" aria-label="Grown-up settings (hold)">⚙️</button>
+  <button id="gear" aria-label="Grown-up settings">⚙️</button>
 </header>
 
 <nav id="toys">
   <button data-tray="food" aria-label="Food">🍽️</button>
   <button data-tray="toys" aria-label="Toys">🧸</button>
-  <button id="gameBtn" aria-label="Game">🫧</button>
+  <button id="learnBtn" aria-label="Learn">📚</button>
   <button data-tray="hats" aria-label="Hats">🎩</button>
   <button id="sleepBtn" aria-label="Lights off">💡</button>
 </nav>
 <div id="tray" hidden><div class="tray-inner"></div></div>
 
+<div id="learnCard" hidden></div>
+<nav id="learnBar" hidden>
+  <button id="lAgain" aria-label="Again">🔁</button>
+  <button id="lNext" aria-label="Next">▶️</button>
+  <button id="lClose" aria-label="Stop learning">✖️</button>
+</nav>
+
 <div id="night" hidden><span class="moon">🌙</span></div>
 <div id="fx"></div>
-<div id="game"></div>
+
+<div id="rest" hidden>
+  <div class="rest-card">
+    <div class="rest-moon">🌙</div>
+    <p class="rest-big">Mishu is resting 😴</p>
+    <p class="rest-small">Play time is over for now.</p>
+    <button id="restGrown" class="grown">For grown-ups</button>
+  </div>
+</div>
+
+<div id="gate" hidden>
+  <div class="gate-card">
+    <p class="gate-title">For grown-ups</p>
+    <p id="gateQ" class="gate-q"></p>
+    <div id="gateA"></div>
+    <button id="gateClose" class="grown">Cancel</button>
+  </div>
+</div>
 
 <div id="map" hidden>
   <div class="map-card">
     <div id="worlds"></div>
     <button class="close" id="mapClose" aria-label="Close">✖️</button>
-  </div>
-</div>
-
-<div id="party" hidden>
-  <div class="party-card">
-    <div id="partyIcon"></div>
-    <div id="partyGifts"></div>
-    <button id="partyGo" aria-label="Go">▶️</button>
   </div>
 </div>
 
@@ -261,9 +277,13 @@
       <button data-v="on">On</button><button data-v="off">Off</button>
     </div>
     <p class="tip">Tip: turn on <b>Guided Access</b> (Settings → Accessibility → Guided Access), then triple-click the side button inside Mishu. Your child can't leave the app until you triple-click again.</p>
-    <label>Worlds</label>
+    <label>Play time, then Mishu rests</label>
+    <div class="seg" data-key="limit">
+      <button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button>
+    </div>
+    <p id="timeUsed" class="tip small"></p>
     <div class="seg">
-      <button id="unlockAll">Unlock all</button><button id="resetAll">Start over</button>
+      <button id="restNowBtn">Rest now</button><button id="freshTime">Give fresh time</button>
     </div>
     <p class="tip small">No ads, no accounts, no internet needed after the first open. Voices are never saved or sent anywhere.</p>
     <button id="closeSettings" class="done">Done</button>
