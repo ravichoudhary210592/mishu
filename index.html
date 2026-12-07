@@ -142,27 +142,49 @@
         </g>
 
         <!-- eyes: open -->
-        <g id="eyesOpen">
-          <g class="eye" id="eyeL">
-            <ellipse cx="146" cy="195" rx="28" ry="34" fill="#3A2A22"/>
-            <g class="pupil"><circle cx="154" cy="182" r="10" fill="#fff"/><circle cx="138" cy="208" r="5" fill="#fff" opacity=".85"/></g>
+        <!-- kitten eyes -->
+        <g class="cat-only">
+          <g class="eyesOpen">
+            <g class="eye">
+              <ellipse cx="146" cy="195" rx="28" ry="34" fill="#3A2A22"/>
+              <g class="pupil"><circle cx="154" cy="182" r="10" fill="#fff"/><circle cx="138" cy="208" r="5" fill="#fff" opacity=".85"/></g>
+            </g>
+            <g class="eye">
+              <ellipse cx="254" cy="195" rx="28" ry="34" fill="#3A2A22"/>
+              <g class="pupil"><circle cx="262" cy="182" r="10" fill="#fff"/><circle cx="246" cy="208" r="5" fill="#fff" opacity=".85"/></g>
+            </g>
           </g>
-          <g class="eye" id="eyeR">
-            <ellipse cx="254" cy="195" rx="28" ry="34" fill="#3A2A22"/>
-            <g class="pupil"><circle cx="262" cy="182" r="10" fill="#fff"/><circle cx="246" cy="208" r="5" fill="#fff" opacity=".85"/></g>
+          <g class="eyesHappy alt-eyes" fill="none" stroke="#3A2A22" stroke-width="8" stroke-linecap="round">
+            <path d="M120 202 Q146 168 172 202"/><path d="M228 202 Q254 168 280 202"/>
+          </g>
+          <g class="eyesOuch alt-eyes" fill="none" stroke="#3A2A22" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M126 178 L166 196 L126 214"/><path d="M274 178 L234 196 L274 214"/>
+          </g>
+          <g class="eyesSleep alt-eyes" fill="none" stroke="#3A2A22" stroke-width="7" stroke-linecap="round">
+            <path d="M122 196 Q146 214 170 196"/><path d="M230 196 Q254 214 278 196"/>
           </g>
         </g>
-        <!-- eyes: happy ^ ^ -->
-        <g id="eyesHappy" class="alt-eyes" fill="none" stroke="#3A2A22" stroke-width="8" stroke-linecap="round">
-          <path d="M120 202 Q146 168 172 202"/><path d="M228 202 Q254 168 280 202"/>
-        </g>
-        <!-- eyes: squeeze > < -->
-        <g id="eyesOuch" class="alt-eyes" fill="none" stroke="#3A2A22" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M126 178 L166 196 L126 214"/><path d="M274 178 L234 196 L274 214"/>
-        </g>
-        <!-- eyes: sleepy -->
-        <g id="eyesSleep" class="alt-eyes" fill="none" stroke="#3A2A22" stroke-width="7" stroke-linecap="round">
-          <path d="M122 196 Q146 214 170 196"/><path d="M230 196 Q254 214 278 196"/>
+        <!-- boy eyes: drawn to sit inside his glasses (frames centred at 154,206 and 246,206) -->
+        <g class="boy-only">
+          <g class="eyesOpen">
+            <g class="eye">
+              <ellipse cx="154" cy="207" rx="21" ry="25" fill="#2A1C16"/>
+              <g class="pupil"><circle cx="160" cy="198" r="7" fill="#fff"/><circle cx="148" cy="216" r="3.5" fill="#fff" opacity=".85"/></g>
+            </g>
+            <g class="eye">
+              <ellipse cx="246" cy="207" rx="21" ry="25" fill="#2A1C16"/>
+              <g class="pupil"><circle cx="252" cy="198" r="7" fill="#fff"/><circle cx="240" cy="216" r="3.5" fill="#fff" opacity=".85"/></g>
+            </g>
+          </g>
+          <g class="eyesHappy alt-eyes" fill="none" stroke="#2A1C16" stroke-width="7" stroke-linecap="round">
+            <path d="M134 212 Q154 186 174 212"/><path d="M226 212 Q246 186 266 212"/>
+          </g>
+          <g class="eyesOuch alt-eyes" fill="none" stroke="#2A1C16" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M139 194 L170 207 L139 220"/><path d="M261 194 L230 207 L261 220"/>
+          </g>
+          <g class="eyesSleep alt-eyes" fill="none" stroke="#2A1C16" stroke-width="6" stroke-linecap="round">
+            <path d="M136 207 Q154 221 172 207"/><path d="M228 207 Q246 221 264 207"/>
+          </g>
         </g>
 
         <!-- cat nose + mouth -->
