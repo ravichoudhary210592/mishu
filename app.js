@@ -48,6 +48,7 @@ let state = 'off';            // off | listen | record | play
 let talking = false;          // Mishu is speaking (text-to-speech)
 let learnOn = false;          // a lesson is running
 let heardHook = null;         // a lesson is waiting for the child to speak
+let lastLoudTip = 0;
 let busyUntil = 0;            // mic ignored until then (own sounds)
 let actUntil = 0;             // no new action until then
 let lastActive = performance.now();
@@ -114,7 +115,12 @@ function finishRecording(chunkMs) {
   const f = Math.min(400, len >> 3);
   for (let i = 0; i < f; i++) { data[i] *= i / f; data[len - 1 - i] *= i / f; }
   if (heardHook) { const h = heardHook; heardHook = null; state = 'listen'; h(data); return; }
-  playVoice(data, true);
+  let peak = 0; for (let i = 0; i < len; i += 64) peak = Math.max(peak, Math.abs(data[i]));
+  const now = performance.now();
+  // Very loud shouting: gently model a soft voice (at most every 2 minutes).
+  const loud = peak > 0.6 && now - lastLoudTip > 120000;
+  if (loud) lastLoudTip = now;
+  playVoice(data, true, loud ? () => say('Wow, that was loud! Can you say it softly, like a whisper?', 0.8, 'ouch') : null);
 }
 
 /* Time-stretch without changing pitch (WSOLA). Lets us raise the pitch
@@ -327,7 +333,7 @@ function song() {
 }
 
 /* ---------- poses ---------- */
-const POSES = ['listen','talk','speak','ouch','giggle','happy','jump','wave','eat','eat-done','play','sing','sleep','hot','shiver','blow'];
+const POSES = ['listen','talk','speak','ouch','sneeze','shy','peek','hug','earwig','ahh','toes','calm','glasses','hatbob','look','blink2','giggle','happy','jump','wave','eat','eat-done','play','sing','sleep','hot','shiver','blow'];
 let cur = null, poseTimer = 0;
 function pose(name, ms) {
   clearTimeout(poseTimer);
@@ -337,7 +343,7 @@ function pose(name, ms) {
   if (name && ms) poseTimer = setTimeout(() => pose(null), ms);
 }
 const busyPose = () => cur && cur !== 'listen' && cur !== 'sleep';
-function locked() { return state === 'play' || performance.now() < actUntil; }
+function locked() { return state === 'play' || talking || performance.now() < actUntil; }
 function hold(sec) { actUntil = performance.now() + sec * 1000; }
 
 const tbuf = new Uint8Array(512);
@@ -399,9 +405,29 @@ function setWorld(i) {
   const dec = $('#decor'); dec.innerHTML = '';
   for (const [e, l, t, sz] of w.decor) {
     const s = document.createElement('span'); s.textContent = e;
+    s.addEventListener('pointerdown', ev => { ev.stopPropagation(); nameThing(e, ev.clientX, ev.clientY); });
     s.style.left = l + '%'; s.style.top = t + '%'; s.style.fontSize = sz + 'px'; s.style.animationDelay = rnd(0, 3) + 's';
     dec.appendChild(s);
   }
+}
+// Tap things around Mishu: Mishu names them (new words, no prizes).
+const NAMES = {
+  '🌳': ['a tree', 'Trees are tall and green.'], '🌷': ['a tulip', 'A pretty pink flower.'], '🌼': ['a daisy', 'A little yellow flower.'],
+  '🌻': ['a sunflower', 'It looks at the sun.'], '☀️': ['the sun', 'The sun keeps us warm.'], '☁️': ['a cloud', 'Clouds float in the sky.'],
+  '🌴': ['a palm tree', 'Coconuts grow on it.'], '⛵': ['a boat', 'The boat sails on the water.'], '🐚': ['a seashell', 'You can hear the sea in it.'],
+  '🦀': ['a crab', 'Crabs walk sideways. Snip snap!'], '🪐': ['a planet', 'It has a ring around it.'], '🌙': ['the moon', 'We see the moon at night.'],
+  '🚀': ['a rocket', 'Three, two, one, blast off!'], '🌍': ['the Earth', 'That is our home.'], '🎈': ['a balloon', 'Balloons float up, up, up.'],
+  '🧁': ['a cupcake', 'Yummy! But only a little bit.'], window: ['the window', 'I can see the sun outside.'],
+};
+const namedAt = {};
+async function nameThing(key, x, y) {
+  if (!ctx || locked() || learnOn) return;
+  wake(); look(x, y);
+  const n = NAMES[key]; if (!n) return;
+  const first = !namedAt[key]; namedAt[key] = true;
+  hold(1);
+  await say(`Look! That is ${n[0]}.`, 0.85, 'look');
+  if (first) await say(n[1], 0.85, 'happy');
 }
 function openMap() {
   closeTray();
@@ -427,7 +453,7 @@ function openTray(name) {
   let items = [];
   if (name === 'food') items = [['🥛', 'milk'], [isBoy() ? '🍪' : '🐟', 'fish'], ['🍌', 'banana'], ['🍦', 'icecream'], ['🎂', 'cake'], ['🌶️', 'chili']];
   if (name === 'toys') items = [[isBoy() ? '⚽' : '🧶', 'yarn'], ['🥁', 'drum'], ['🪶', 'feather'], ['🎈', 'balloon'], ['🎵', 'song']];
-  if (name === 'hats') items = [['🚫', 'hat:', P.hat === '']].concat(WORLDS.map(w => [w.hat, 'hat:' + w.hat, P.hat === w.hat]));
+  if (name === 'dress' || name.startsWith('dress:')) return openDress(name.split(':')[1] || 'hat');
   if (name === 'voices') items = VOICES.map(v => [v.icon, 'voice:' + v.id, VOICE().id === v.id]);
   for (const [emoji, act, sel] of items) {
     const b = document.createElement('button'); b.textContent = emoji;
@@ -442,14 +468,54 @@ function openTray(name) {
 function doAct(act) {
   if (!ctx) return;
   wake();
-  if (act.startsWith('hat:')) return setHat(act.slice(4));
   if (act.startsWith('voice:')) return setVoice(act.slice(6));
   if (locked()) return;
   ACTS[act]();
 }
-function setHat(h) {
-  P.hat = h; save(); $('#hat').textContent = h;
-  if (ctx) { boing(); pose('happy', 900); burst('✨', window.innerWidth / 2, mouthPt().y - 170, 4); }
+/* ---------- dress-up wardrobe ---------- */
+// '' = nothing; for the boy, eyes 'off' takes his own glasses off.
+const DRESS = {
+  hat:  { tab: '🎩', items: ['🎀', '🎩', '👒', '👑', '🧢', '🎓', '🪖'], line: { '🎀': 'A pretty bow!', '🎩': 'A tall top hat. How fancy!', '👒': 'A sun hat for the beach!', '👑': 'A crown! I am a king today.', '🧢': 'My cool cap!', '🎓': 'A graduation hat. I am so clever!', '🪖': 'A safety helmet. Safety first!' } },
+  eyes: { tab: '🕶️', items: ['🕶️', '🥽', '👓'], line: { '🕶️': 'Sunglasses! I look so cool.', '🥽': 'Goggles for swimming!', '👓': 'New glasses! I can see you!', off: 'No glasses today!' } },
+  neck: { tab: '🎀', items: ['🎀', '🧣', '📿', '👔', '🏵️'], line: { '🎀': 'A bow tie! So smart.', '🧣': 'A warm scarf. Cosy!', '📿': 'A shiny necklace!', '👔': 'A tie, like Papa!', '🏵️': 'A pretty flower!' } },
+  hold: { tab: '🧸', items: ['🌸', '🧸', '🎈', '🍭', '🪁', '📚', '🌂'], line: { '🌸': 'A flower for you!', '🧸': 'My teddy bear. I love teddy.', '🎈': 'My red balloon!', '🍭': 'A lollipop. Just a little lick!', '🪁': 'My kite! Whoosh!', '📚': 'I love reading books.', '🌂': 'My umbrella for the rain.' } },
+};
+function dressNow() { return P.dress || (P.dress = { hat: P.hat || '', eyes: '', neck: '', hold: '' }); }
+function paintDress() {
+  const d = dressNow();
+  $('#hat').textContent = d.hat;
+  $('#eyewear').textContent = d.eyes === 'off' ? '' : d.eyes;
+  $('#neckwear').textContent = d.neck;
+  $('#held').textContent = d.hold;
+  kitty.classList.toggle('no-glasses', isBoy() && (d.eyes === 'off' || (d.eyes && d.eyes !== 'off')));
+}
+function openDress(cat) {
+  closeTray(); trayName = 'dress';
+  const inner = $('#tray .tray-inner'); inner.innerHTML = '';
+  const tabs = document.createElement('div'); tabs.className = 'tabs';
+  for (const k of Object.keys(DRESS)) {
+    const b = document.createElement('button'); b.textContent = DRESS[k].tab; if (k === cat) b.classList.add('sel');
+    b.onclick = e => { e.stopPropagation(); openDress(k); };
+    tabs.appendChild(b);
+  }
+  inner.appendChild(tabs);
+  const d = dressNow();
+  const opts = [''].concat(cat === 'eyes' && isBoy() ? ['off'] : [], DRESS[cat].items);
+  for (const it of opts) {
+    const b = document.createElement('button');
+    b.textContent = it === '' ? (cat === 'eyes' && isBoy() ? '👦🏽' : '🚫') : it === 'off' ? '🙈' : it;
+    if (d[cat] === it) b.classList.add('sel');
+    b.onclick = () => { closeTray(); wear(cat, it); };
+    inner.appendChild(b);
+  }
+  $('#tray').hidden = false; $('[data-tray="dress"]').classList.add('open');
+}
+function wear(cat, it) {
+  dressNow()[cat] = it; save(); paintDress();
+  if (!ctx) return;
+  wake(); boing();
+  const line = it === '' ? (cat === 'eyes' && isBoy() ? 'My own glasses again!' : 'All gone!') : DRESS[cat].line[it];
+  say(line || 'Do you like it?', 0.85, cat === 'hat' ? 'hatbob happy' : 'happy');
 }
 function setVoice(id) {
   P.voice = id; save(); $('#voiceIcon').textContent = VOICE().icon;
@@ -463,19 +529,19 @@ const ACTS = {
     hold(3.4);
     flyTo('🥛', s => {
       pose('eat'); slurp(3);
-      setTimeout(() => { s.remove(); pose('eat-done happy', 1600); meow({ f: 480, dur: 0.5 }); purr(1.2); const m = mouthPt(); burst(['💗', '🥛'], m.x, m.y - 40, 5); }, 1300);
+      setTimeout(() => { s.remove(); pose('eat-done happy', 1600); purr(1.2); say(pick(['Yummy milk!', 'Milk makes me strong!', 'Gulp, gulp. All gone!']), 0.85, 'happy'); const m = mouthPt(); burst(['💗', '🥛'], m.x, m.y - 40, 5); }, 1300);
     });
   },
-  fish() { eatThing(isBoy() ? '🍪' : '🐟', () => { meow({ f: 420, dur: 0.7, end: 0.7 }); return ['😋', '💗']; }); },
-  banana() { eatThing('🍌', () => { meow({ f: 560, dur: 0.5, end: 1.2 }); return ['🍌', '😋']; }); },
-  cake() { eatThing('🎂', () => { meow({ f: 500, dur: 0.6 }); return ['💖']; }); },
+  fish() { eatThing(isBoy() ? '🍪' : '🐟', () => { say(isBoy() ? 'Crunchy cookie! Yum!' : 'Fishy fish! My favourite!', 0.85, 'happy'); return ['😋']; }); },
+  banana() { eatThing('🍌', () => { say('Banana! Soft and sweet.', 0.85, 'happy'); return ['🍌']; }); },
+  cake() { eatThing('🎂', () => { say('Yum, cake! Just a little piece.', 0.85, 'happy'); return ['💖']; }); },
   icecream() {
     hold(4);
     flyTo('🍦', s => {
       pose('eat'); slurp(2);
       setTimeout(() => {
         s.remove(); pose('shiver', 1500); brr(); const m = mouthPt(); burst('❄️', m.x, m.y - 80, 6);
-        setTimeout(() => { pose('happy', 900); meow({ f: 520, dur: 0.4 }); }, 1600);
+        setTimeout(() => { say('Brrr! So cold! Ice cream is cold.', 0.85, 'happy'); }, 1600);
       }, 900);
     });
   },
@@ -484,7 +550,7 @@ const ACTS = {
     flyTo('🌶️', s => {
       pose('eat'); munch(2);
       setTimeout(() => {
-        s.remove(); pose('hot', 2000); meow({ f: 900, dur: 0.9, end: 1.4 });
+        s.remove(); pose('hot', 2000); say('Hot, hot, hot! Spicy! Water please!', 0.9, 'hot');
         let k = 0; const iv = setInterval(() => { const m = mouthPt(); burst('🔥', m.x, m.y, 2); if (++k > 5) clearInterval(iv); }, 300);
         setTimeout(() => { flyTo('🥛', g => { pose('eat'); slurp(2); setTimeout(() => { g.remove(); pose('happy', 900); }, 800); }); }, 2000);
       }, 700);
@@ -502,7 +568,7 @@ const ACTS = {
       let n = 0; const t = setInterval(() => { boing(); b.style.top = (y - (n % 2 ? 0 : 50)) + 'px'; if (++n >= 5) clearInterval(t); }, 300);
       setTimeout(() => {
         b.style.top = y + 'px'; b.classList.add('spin'); b.style.left = (window.innerWidth + 80) + 'px';
-        pose('happy', 1200); meow({ f: 600, dur: 0.45 });
+        say(isBoy() ? 'Kick! Goal!' : 'Catch the ball! Got it!', 0.85, 'happy');
         setTimeout(() => b.remove(), 800);
       }, 1700);
     }, 720);
@@ -518,7 +584,7 @@ const ACTS = {
       setTimeout(() => { d.style.transform = 'translate(-50%,-50%) scale(1.15)'; setTimeout(() => d.style.transform = '', 100); }, i * 240 + 50);
     });
     busy(2.6);
-    setTimeout(() => { d.remove(); pose('happy', 1000); meow({ f: 640, dur: 0.4 }); burst(['🎶', '⭐'], r.left + r.width / 2, r.top + r.height * 0.5, 4); }, 2500);
+    setTimeout(() => { d.remove(); say('Boom, boom, boom! I can drum!', 0.85, 'happy'); burst(['🎶', '⭐'], r.left + r.width / 2, r.top + r.height * 0.5, 4); }, 2500);
   },
   feather() {
     hold(2.8);
@@ -526,7 +592,7 @@ const ACTS = {
     const f = item('🪶', r.left + r.width / 2, r.top + r.height * 0.78, 70);
     let k = 0; const iv = setInterval(() => { f.style.transform = `translate(-50%,-50%) rotate(${k++ % 2 ? 30 : -30}deg)`; }, 140);
     pose('giggle'); giggleSnd(); setTimeout(giggleSnd, 900);
-    setTimeout(() => { clearInterval(iv); f.remove(); pose('happy', 900); burst(['😆', '💗'], r.left + r.width / 2, r.top + r.height * 0.6, 4); }, 2000);
+    setTimeout(() => { clearInterval(iv); f.remove(); say('Ha ha! Feathers tickle!', 0.85, 'happy'); burst(['😆', '💗'], r.left + r.width / 2, r.top + r.height * 0.6, 4); }, 2000);
   },
   balloon() {
     hold(4.2);
@@ -537,7 +603,7 @@ const ACTS = {
     setTimeout(() => {
       clearInterval(iv); b.remove(); bang(); burst(['💥', '✨'], m.x, m.y - 50, 5);
       pose('ouch', 800);
-      setTimeout(() => { pose('giggle', 1100); giggleSnd(); }, 850);
+      setTimeout(() => { giggleSnd(); say('Pop! Oh no, it popped! Silly balloon.', 0.85, 'giggle'); }, 850);
     }, 1900);
   },
   song() {
@@ -545,7 +611,7 @@ const ACTS = {
     const total = song(); hold(total);
     const r = kitty.getBoundingClientRect();
     const ni = setInterval(() => burst(['🎵', '🎶'], r.left + r.width * (0.25 + Math.random() * 0.5), r.top + r.height * 0.2, 1), 450);
-    setTimeout(() => { clearInterval(ni); pose('happy', 900); }, total * 1000);
+    setTimeout(() => { clearInterval(ni); say('La la la! I love to sing.', 0.85, 'happy'); }, total * 1000);
   },
 };
 function eatThing(emoji, after) {
@@ -585,32 +651,145 @@ setInterval(() => {
 $('#night').addEventListener('pointerdown', e => { e.stopPropagation(); wake(); });
 
 /* ---------- touching the character ---------- */
-let bellyTaps = 0, bellyTimer = 0, down = null, lastPet = 0;
+/* Each place has a few lines that take turns IN ORDER (no random prizes).
+   p = pose, s = sound, e = one small emoji, t = what Mishu says. */
+const sneezeSnd = () => { const t = ctx.currentTime; noise(t + 0.45, 0.25, 1800, 0.8, 0.5); busy(0.8); };
+const kissSnd = () => { const t = ctx.currentTime; const o = blip(900, t, 0.08, 0.3, 'sine', master); o.frequency.exponentialRampToValueAtTime(1800, t + 0.07); };
+const REACT = {
+  head: [
+    { p: 'happy', s: () => purr(1.2), t: 'Aww, pat pat. I like that!' },
+    { p: 'happy', s: () => purr(1.2), t: 'Gentle pats. Thank you!' },
+    { p: 'happy', e: '💗', t: 'Mmm, so nice.' },
+  ],
+  belly: [
+    { p: 'giggle', s: giggleSnd, t: 'Hee hee hee! That tickles!' },
+    { p: 'giggle', s: giggleSnd, t: 'Ha ha ha! My tummy is ticklish!' },
+    { p: 'giggle', s: giggleSnd, t: 'Ho ho! Stop it, stop it!' },
+    { p: 'happy', s: () => purr(1.5), t: 'Mmm. My tummy is full and happy.' },
+  ],
+  tail: [
+    { p: 'jump', s: boing, e: '❗', t: 'No no no! Not my tail!' },
+    { p: 'ouch', t: 'Hey! That is my tail!' },
+    { p: 'wave', t: 'Okay, okay. Gently, please.' },
+    { p: 'happy', t: 'Swish, swish! Look, my tail can wiggle.' },
+  ],
+  nose: [
+    { p: 'sneeze', s: sneezeSnd, t: 'Ah... ah... achoo!' },
+    { p: 'happy', t: 'Boop! You touched my nose!' },
+    { p: 'sneeze', s: sneezeSnd, t: 'Ah... choo! Bless me!' },
+    { p: 'happy', t: 'Where is your nose? Touch your nose!' },
+  ],
+  ear: [
+    { p: 'earwig', t: 'Hey, that is my ear!' },
+    { p: 'earwig', t: 'I can hear you! Can you hear me?' },
+    { p: 'earwig', t: 'Wiggle, wiggle, go my ears!' },
+    { p: 'happy', t: 'Where are your ears? Touch your ears!' },
+  ],
+  eyes: [
+    { p: 'peek', t: 'Oops! I can not see! Where are you?', after: () => say('Peekaboo! I see you!', 0.85, 'happy') },
+    { p: 'blink2', t: 'Blink, blink!' },
+    { p: 'happy', t: 'These are my eyes. Where are your eyes?' },
+  ],
+  glasses: [
+    { p: 'glasses', t: 'Hey, my glasses!' },
+    { p: 'happy', t: 'My glasses help me see you!' },
+    { p: 'peek', t: 'Where did you go?', after: () => say('Peekaboo! There you are!', 0.85, 'happy') },
+  ],
+  cheek: [
+    { p: 'shy', t: 'Hee hee, you make me shy!' },
+    { p: 'shy', s: kissSnd, e: '💋', t: 'Mwah! A kiss for you!' },
+    { p: 'shy', t: 'My cheeks are soft and squishy!' },
+  ],
+  mouth: [
+    { p: 'ahh', t: 'Aaaah! Like at the doctor!' },
+    { p: 'ahh', t: 'Yum yum? Is it food time?' },
+    { p: 'happy', t: 'This is my mouth. I use it to talk to you!' },
+  ],
+  whiskers: [
+    { p: 'sneeze', s: sneezeSnd, t: 'Hee hee! My whiskers! Achoo!' },
+    { p: 'happy', t: 'Whiskers help me feel things.' },
+  ],
+  pawL: [
+    { p: 'wave happy', t: 'High five!' },
+    { p: 'wave happy', t: 'Hello, hello!' },
+    { p: 'happy', t: 'One, two, three. Clap with me!' },
+  ],
+  pawR: [
+    { p: 'wave happy', t: 'Hi! Wave, wave!' },
+    { p: 'wave happy', t: 'Thumbs up! Good job!' },
+    { p: 'wave happy', t: 'Bye bye! Just kidding, I am still here!' },
+  ],
+  feet: [
+    { p: 'toes giggle', s: giggleSnd, t: 'Ha ha! My toes are ticklish!' },
+    { p: 'toes', t: 'Wiggle wiggle toes!' },
+    { p: 'jump happy', s: boing, t: 'Jump, jump! Can you jump too?' },
+  ],
+  hat: [
+    { p: 'hatbob happy', t: 'Do you like my hat?' },
+    { p: 'hatbob', t: 'Hold on, hat! Do not fly away!' },
+  ],
+  hug: [
+    { p: 'hug happy', s: () => purr(1.6), e: '💗', t: 'Big hug! I love you.' },
+    { p: 'hug happy', s: () => purr(1.6), t: 'Squeeze! You give the best hugs.' },
+  ],
+};
+const reactAt = {};
+async function react(zone, x, y) {
+  if (zone === 'eyes' && isBoy() && (reactAt.eyes || 0) % 2 === 1) zone = 'glasses';
+  if (zone === 'tail' && isBoy()) zone = 'feet';
+  const list = REACT[zone]; if (!list) return;
+  const i = (reactAt[zone] || 0) % list.length; reactAt[zone] = i + 1;
+  if (zone === 'glasses') reactAt.eyes = (reactAt.eyes || 0) + 1;
+  const r = list[i];
+  hold(30);                       // finish this reaction before the next one
+  if (r.s && ctx) r.s();
+  if (r.e) burst(r.e, x, y - 20);
+  await say(r.t, 0.85, r.p);
+  if (r.after) { await new Promise(res => setTimeout(res, 700)); await r.after(); }
+  hold(0.3);
+}
+
+/* Too many fast taps → Mishu calmly slows things down (no reward for spamming). */
+let tapTimes = [], calmUntil = 0;
+async function calmDown() {
+  calmUntil = performance.now() + 9000;
+  await say('Whoa, so many taps! Let us take a big breath.', 0.8, 'calm');
+  await say('Breathe in...', 0.7, 'calm');
+  await new Promise(r => setTimeout(r, 1500));
+  await say('And out. Ahhh. Nice and slow.', 0.7, 'calm');
+}
+
+let down = null, lastPet = 0;
 function touchZone(zone, x, y) {
   wake();
+  const now = performance.now();
+  if (now < calmUntil) return;
+  tapTimes = tapTimes.filter(t => now - t < 8000); tapTimes.push(now);
+  if (tapTimes.length > 10) { tapTimes = []; calmDown(); return; }
   if (locked()) return;
-  const m = mouthPt();
-  switch (zone) {
-    case 'head': bonk(); meow({ f: 700, dur: 0.35, end: 0.6, delay: 0.08 }); pose('ouch', 900); burst(['⭐', '✨'], x, y - 20, 4); break;
-    case 'belly':
-      bellyTaps++; clearTimeout(bellyTimer); bellyTimer = setTimeout(() => bellyTaps = 0, 2500);
-      if (bellyTaps >= 3) { purr(1.8); pose('happy', 1900); burst('💗', m.x, m.y - 60, 6); bellyTaps = 0; }
-      else { giggleSnd(); pose('giggle', 1000); burst(['💗', '😆'], x, y, 3); }
-      break;
-    case 'tail': boing(); meow({ f: 640, dur: 0.5, delay: 0.15 }); pose('jump', 750); burst('❗', m.x + 60, m.y - 160, 1); break;
-    case 'paw': meow({ f: 760, dur: 0.3, end: 1.1 }); pose('wave happy', 1100); burst(isBoy() ? '👍' : '👋', x, y - 30, 1); break;
-  }
+  react(zone, x, y);
 }
+const PETS = ['Mmm, so soft.', 'That feels nice.', 'Purr. I like gentle hands.'];
+let petAt = 0;
 function pet(x, y) {
   const now = performance.now();
-  if (now - lastPet < 1400 || locked()) return;
+  if (now - lastPet < 2500 || locked() || now < calmUntil) return;
   lastPet = now; wake();
-  purr(1.3); pose('happy', 1400); burst('💗', x, y - 20, 3);
+  purr(1.3); burst('💗', x, y - 20);
+  say(PETS[petAt++ % PETS.length], 0.85, 'happy');
 }
+let hugTimer = 0;
 kitty.addEventListener('pointerdown', e => {
   closeTray(); look(e.clientX, e.clientY);
   const z = e.target.closest('[data-zone]');
   down = { x: e.clientX, y: e.clientY, zone: z && z.dataset.zone, moved: 0 };
+  clearTimeout(hugTimer);
+  const d = down;
+  hugTimer = setTimeout(() => {   // press and hold = hug
+    if (down !== d || d.moved > 20 || d.petted) return;
+    d.hugged = true; wake();
+    if (!locked() && performance.now() >= calmUntil) react('hug', d.x, d.y);
+  }, 800);
 });
 kitty.addEventListener('pointermove', e => {
   look(e.clientX, e.clientY);
@@ -620,7 +799,8 @@ kitty.addEventListener('pointermove', e => {
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => kitty.addEventListener(ev, e => {
   if (!down) return;
-  if (ev === 'pointerup' && !down.petted && down.moved < 20 && down.zone) touchZone(down.zone, e.clientX, e.clientY);
+  clearTimeout(hugTimer);
+  if (ev === 'pointerup' && !down.petted && !down.hugged && down.moved < 20 && down.zone) touchZone(down.zone, e.clientX, e.clientY);
   down = null;
 }));
 document.addEventListener('pointermove', e => { if (!down) look(e.clientX, e.clientY); });
@@ -633,6 +813,7 @@ $('#sleepBtn').addEventListener('click', () => { if (!ctx || learnOn) return; if
 $('#mapBtn').addEventListener('click', openMap);
 $('#mapClose').addEventListener('click', () => $('#map').hidden = true);
 $('#room').addEventListener('pointerdown', closeTray);
+$('.window').addEventListener('pointerdown', e => nameThing('window', e.clientX, e.clientY));
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('dblclick', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -644,6 +825,7 @@ function setWho(w) {
   S.who = w === 'boy' ? 'boy' : 'cat'; save();
   kitty.classList.toggle('as-boy', isBoy());
   $('#swap').textContent = isBoy() ? '🐱' : '👦🏽';
+  paintDress();
 }
 $('#swap').addEventListener('click', () => {
   if (!ctx || locked() || learnOn) return;
@@ -669,6 +851,9 @@ $$('.go').forEach(btn => btn.addEventListener('click', async () => {
   }
   keepAwake();
   meow({ f: 560, dur: 0.6 }); pose('happy wave', 1200);
+  const h = new Date().getHours();
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  setTimeout(() => say(isBoy() ? `${part}! It's me! Talk to me and I will say it back.` : `${part}! I am Mishu. Talk to me and I will say it back.`, 0.85, 'happy wave'), 800);
 }));
 
 document.addEventListener('visibilitychange', () => {
@@ -693,15 +878,15 @@ function pickTtsVoice() {
       || en.find(v => v.lang === 'en-IN') || en[0] || null;
 }
 function unlockSpeech() { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
-function say(text, rate = 0.8) {
+function say(text, rate = 0.8, withPose) {
   return new Promise(res => {
     if (!('speechSynthesis' in window)) { setTimeout(res, 600 + text.length * 50); return; }
     const u = new SpeechSynthesisUtterance(text);
     const v = pickTtsVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-IN';
     u.rate = rate; u.pitch = isBoy() ? 1.35 : 1.6; u.volume = 1;
-    talking = true; pose('speak', 0);
+    talking = true; pose(withPose ? withPose + ' speak' : 'speak', 0);
     let done = false;
-    const fin = () => { if (done) return; done = true; talking = false; if (cur === 'speak') pose(null); busyUntil = performance.now() + 500; res(); };
+    const fin = () => { if (done) return; done = true; talking = false; if (cur && cur.split(' ').includes('speak')) pose(null); busyUntil = performance.now() + 500; res(); };
     u.onend = fin; u.onerror = fin;
     setTimeout(fin, 2500 + text.length * 140); // safety net if the end event never comes
     speechSynthesis.speak(u);
@@ -931,7 +1116,7 @@ $('#closeSettings').addEventListener('click', () => { $('#settings').hidden = tr
 if (!S.limit) { S.limit = '5'; save(); }
 setWho(S.who);
 setWorld(P.world);
-$('#hat').textContent = P.hat;
+paintDress();
 $('#voiceIcon').textContent = VOICE().icon;
 if (T.locked) $('#rest').hidden = false;      // still resting: only a grown-up can start again
 requestAnimationFrame(frame);
