@@ -66,7 +66,7 @@
       </g>
 
       <!-- feet -->
-      <g data-zone="paw">
+      <g id="feet" data-zone="feet">
         <g class="cat-only">
           <ellipse cx="148" cy="512" rx="40" ry="22" fill="url(#furG)"/>
           <ellipse cx="252" cy="512" rx="40" ry="22" fill="url(#furG)"/>
@@ -83,7 +83,7 @@
       </g>
 
       <!-- arms -->
-      <g id="pawL" data-zone="paw">
+      <g id="pawL" data-zone="pawL">
         <g class="cat-only">
           <ellipse cx="140" cy="445" rx="27" ry="44" fill="url(#furG)" stroke="#EFAA70" stroke-width="3"/>
           <ellipse cx="140" cy="480" rx="20" ry="11" fill="#FFF1E0"/>
@@ -94,7 +94,7 @@
           <circle cx="136" cy="492" r="20" fill="url(#skinG)"/>
         </g>
       </g>
-      <g id="pawR" data-zone="paw">
+      <g id="pawR" data-zone="pawR">
         <g class="cat-only">
           <ellipse cx="260" cy="445" rx="27" ry="44" fill="url(#furG)" stroke="#EFAA70" stroke-width="3"/>
           <ellipse cx="260" cy="480" rx="20" ry="11" fill="#FFF1E0"/>
@@ -105,13 +105,14 @@
           <circle cx="264" cy="492" r="21" fill="url(#skinG)"/>
           <rect x="257" y="452" width="15" height="34" rx="7.5" fill="url(#skinG)" stroke="#8A5236" stroke-width="2"/>
         </g>
+        <text id="held" x="282" y="478" font-size="62" text-anchor="middle"></text>
       </g>
 
       <!-- head -->
       <g id="head" data-zone="head">
         <g class="boy-only">
-          <ellipse cx="72" cy="218" rx="24" ry="32" fill="#9A5E3D"/>
-          <ellipse cx="328" cy="218" rx="24" ry="32" fill="#9A5E3D"/>
+          <ellipse class="boyEar" data-zone="ear" cx="72" cy="218" rx="24" ry="32" fill="#9A5E3D"/>
+          <ellipse class="boyEar" data-zone="ear" cx="328" cy="218" rx="24" ry="32" fill="#9A5E3D"/>
           <circle cx="68" cy="244" r="5" fill="#F2C14E"/>
           <ellipse cx="200" cy="208" rx="130" ry="122" fill="url(#skinG)"/>
           <path d="M72 205 C 60 110, 118 62, 200 60 C 284 60, 342 110, 328 205 L 318 168 C 312 150, 302 142, 292 138 L 280 152 L 268 136 L 254 152 L 240 134 L 226 152 L 212 134 L 198 152 L 184 134 L 170 152 L 156 136 L 142 152 L 128 138 C 106 142, 88 162, 82 205 Z" fill="#1E1715"/>
@@ -120,11 +121,11 @@
           <circle cx="200" cy="178" r="5.5" fill="#151010"/>
           <path d="M136 164 Q154 156 172 162 M228 162 Q246 156 264 164" stroke="#1E1715" stroke-width="5" stroke-linecap="round" fill="none"/>
         </g>
-        <g id="earL" class="ear cat-only">
+        <g id="earL" class="ear cat-only" data-zone="ear">
           <path d="M88 160 L102 42 L182 108 Z" fill="url(#furG)" stroke="#F2B47E" stroke-width="16" stroke-linejoin="round"/>
           <path d="M106 140 L114 72 L160 112 Z" fill="#FFB7C5" stroke="#FFB7C5" stroke-width="8" stroke-linejoin="round"/>
         </g>
-        <g id="earR" class="ear cat-only">
+        <g id="earR" class="ear cat-only" data-zone="ear">
           <path d="M312 160 L298 42 L218 108 Z" fill="url(#furG)" stroke="#F2B47E" stroke-width="16" stroke-linejoin="round"/>
           <path d="M294 140 L286 72 L240 112 Z" fill="#FFB7C5" stroke="#FFB7C5" stroke-width="8" stroke-linejoin="round"/>
         </g>
@@ -171,7 +172,7 @@
         </g>
         <!-- boy glasses, nose, smile, dimples -->
         <g class="boy-only">
-          <g fill="none" stroke="#2C3E6B" stroke-width="7">
+          <g id="boyGlasses" fill="none" stroke="#2C3E6B" stroke-width="7">
             <circle cx="154" cy="206" r="38"/><circle cx="246" cy="206" r="38"/>
             <path d="M192 204 Q200 196 208 204 M116 200 L76 194 M284 200 L324 194" stroke-linecap="round"/>
           </g>
@@ -191,8 +192,21 @@
           <path d="M140 250 L64 238 M140 260 L62 266 M142 270 L72 292"/>
           <path d="M260 250 L336 238 M260 260 L338 266 M258 270 L328 292"/>
         </g>
-        <text id="hat" x="200" y="98" font-size="118" text-anchor="middle" pointer-events="none"></text>
+        <!-- invisible touch areas on the face -->
+        <g class="hits" fill="transparent">
+          <circle data-zone="eyes" cx="150" cy="200" r="36"/><circle data-zone="eyes" cx="250" cy="200" r="36"/>
+          <circle data-zone="nose" cx="200" cy="236" r="20"/>
+          <ellipse data-zone="mouth" cx="200" cy="266" rx="30" ry="17"/>
+          <circle data-zone="cheek" cx="108" cy="252" r="26"/><circle data-zone="cheek" cx="292" cy="252" r="26"/>
+          <circle class="cat-only" data-zone="ear" cx="118" cy="92" r="30"/><circle class="cat-only" data-zone="ear" cx="282" cy="92" r="30"/>
+          <circle class="boy-only" data-zone="ear" cx="66" cy="222" r="28"/><circle class="boy-only" data-zone="ear" cx="334" cy="222" r="28"/>
+          <rect class="cat-only" data-zone="whiskers" x="40" y="228" width="54" height="70"/>
+          <rect class="cat-only" data-zone="whiskers" x="306" y="228" width="54" height="70"/>
+        </g>
+        <text id="eyewear" data-zone="eyes" x="200" y="248" font-size="150" text-anchor="middle"></text>
+        <text id="hat" data-zone="hat" x="200" y="98" font-size="118" text-anchor="middle"></text>
       </g>
+      <text id="neckwear" data-zone="belly" x="200" y="372" font-size="62" text-anchor="middle"></text>
     </g>
   </svg>
 </div>
@@ -209,7 +223,7 @@
   <button data-tray="food" aria-label="Food">🍽️</button>
   <button data-tray="toys" aria-label="Toys">🧸</button>
   <button id="learnBtn" aria-label="Learn">📚</button>
-  <button data-tray="hats" aria-label="Hats">🎩</button>
+  <button data-tray="dress" aria-label="Dress up">👗</button>
   <button id="sleepBtn" aria-label="Lights off">💡</button>
 </nav>
 <div id="tray" hidden><div class="tray-inner"></div></div>
