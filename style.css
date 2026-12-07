@@ -42,12 +42,12 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 .listen #earL{transform:rotate(-10deg) scale(1.08)}
 .listen #earR{transform:rotate(14deg) scale(1.12)}
 
-.happy #eyesOpen,.giggle #eyesOpen,.eat-done #eyesOpen{display:none}
-.happy #eyesHappy,.giggle #eyesHappy,.eat-done #eyesHappy{display:inline}
+.happy .eyesOpen,.giggle .eyesOpen,.eat-done .eyesOpen{display:none}
+.happy .eyesHappy,.giggle .eyesHappy,.eat-done .eyesHappy{display:inline}
 .happy .cheek,.giggle .cheek{opacity:.9}
 
-.ouch #eyesOpen,.sleep #eyesOpen{display:none}
-.ouch #eyesOuch{display:inline}
+.ouch .eyesOpen,.sleep .eyesOpen{display:none}
+.ouch .eyesOuch{display:inline}
 .ouch #head{animation:bonk .5s}
 @keyframes bonk{30%{transform:translateY(16px) scale(1.06,.9)}60%{transform:translateY(-4px)}}
 .ouch #earL{transform:rotate(-30deg)}.ouch #earR{transform:rotate(30deg)}
@@ -59,6 +59,7 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 .jump #whole{animation:hop .7s cubic-bezier(.3,.8,.4,1)}
 @keyframes hop{35%{transform:translateY(-90px) scale(.95,1.06)}70%{transform:translateY(0) scale(1.08,.92)}}
 .jump .eye{transform:scale(1.15)}
+.as-boy.jump .eye{transform:none}
 .jump #tail{animation:none;transform:rotate(-20deg)}
 
 .wave #pawR{animation:wavepaw .35s ease-in-out 3}
@@ -76,9 +77,9 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 
 .sing #whole{animation:sway 1s ease-in-out infinite}
 @keyframes sway{25%{transform:rotate(-5deg) translateY(-6px)}75%{transform:rotate(5deg) translateY(-6px)}}
-.sing #eyesOpen{display:none}.sing #eyesHappy{display:inline}
+.sing .eyesOpen{display:none}.sing .eyesHappy{display:inline}
 
-.sleep #eyesSleep{display:inline}
+.sleep .eyesSleep{display:inline}
 .sleep #head{transform:rotate(12deg) translateY(16px)}
 .sleep #body{animation-duration:5s}
 .sleep #tail{animation:none}
@@ -128,11 +129,11 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 .boyEar{transform-box:fill-box;transform-origin:center}
 .sneeze #head{animation:sneeze .9s ease-in-out}
 @keyframes sneeze{40%{transform:rotate(-6deg) translateY(-10px)}55%{transform:rotate(4deg) translateY(16px) scale(1.04,.94)}100%{transform:none}}
-.sneeze #eyesOpen{display:none}.sneeze #eyesOuch{display:inline}
+.sneeze .eyesOpen{display:none}.sneeze .eyesOuch{display:inline}
 .shy .cheek{transform:scale(1.4);opacity:1}
 .shy #head{transform:rotate(-10deg)}
-.shy #eyesOpen{display:none}.shy #eyesHappy{display:inline}
-.peek #eyesOpen{display:none}.peek #eyesSleep{display:inline}
+.shy .eyesOpen{display:none}.shy .eyesHappy{display:inline}
+.peek .eyesOpen{display:none}.peek .eyesSleep{display:inline}
 .peek #pawL{transform:rotate(150deg) translate(-10px,30px)}
 .peek #pawR{transform:rotate(-150deg) translate(10px,30px)}
 .hug #whole{animation:squish .7s ease-in-out 2}
@@ -150,7 +151,7 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 @keyframes toes{50%{transform:translateY(-6px) rotate(2deg)}}
 .calm #whole{animation:breathe2 3s ease-in-out infinite}
 @keyframes breathe2{50%{transform:scale(1.05)}}
-.calm #eyesOpen{display:none}.calm #eyesSleep{display:inline}
+.calm .eyesOpen{display:none}.calm .eyesSleep{display:inline}
 .glasses #head{animation:bonk .5s}
 .hatbob #hat{animation:hatb .4s ease-in-out 3}
 @keyframes hatb{50%{transform:translateY(-14px) rotate(-6deg)}}
@@ -216,7 +217,7 @@ body.dusk #room::after{background:rgba(40,30,90,.45)}
 .shiver #whole{animation:shake .07s linear infinite}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .hot #whole{animation:shake .12s linear infinite}
-.hot #eyesOpen{display:none}.hot #eyesOuch{display:inline}
+.hot .eyesOpen{display:none}.hot .eyesOuch{display:inline}
 .hot .mclosed,.blow .mclosed{display:none}
 .hot #mouthOpen{display:inline}
 .blow #mouthOpen{display:inline;transform:scale(.45)}
@@ -304,8 +305,6 @@ body[data-world=space] #starPill,body[data-world=space] #top button{background:r
 .go{width:min(38vw,160px);height:min(38vw,160px);border-radius:50%;background:#ff9fb4;font-size:min(20vw,84px);box-shadow:0 10px 0 #e07a92,0 18px 30px rgba(0,0,0,.15)}
 .go[data-who=boy]{background:#8fb4ff;box-shadow:0 10px 0 #5f86d6,0 18px 30px rgba(0,0,0,.15)}
 #kitty:not(.as-boy) .boy-only,#kitty.as-boy .cat-only{display:none}
-#eyesOpen,.alt-eyes{transform-origin:200px 205px;transition:transform .2s}
-.as-boy #eyesOpen,.as-boy .alt-eyes{transform:translate(0,10px) scale(.85)}
 @keyframes pulse{50%{transform:scale(1.07)}}
 .msg{max-width:320px;margin:26px auto 0;font-size:16px;line-height:1.4}
 
