@@ -1,16 +1,17 @@
 'use strict';
 (() => {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const kitty = $('#kitty'), fx = $('#fx'), gameLayer = $('#game'), voiceBtn = $('#voiceBtn');
+const kitty = $('#kitty'), fx = $('#fx'), voiceBtn = $('#voiceBtn');
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 /* ---------- settings + progress (per device) ---------- */
 const DEF = { pace: '1.2', sens: 'normal', mic: 'on', who: 'cat' };
-const PDEF = { stars: 0, unlocked: 0, world: 0, voice: 'squeaky', hat: '' };
+const PDEF = { world: 0, voice: 'squeaky', hat: '' };
+const TDEF = { used: 0, locked: false }; // play-time used (ms) since a grown-up last started a session
 function load(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch (e) { return { ...d }; } }
-let S = load('mishu', DEF), P = load('mishu-progress', PDEF);
-const save = () => { try { localStorage.setItem('mishu', JSON.stringify(S)); localStorage.setItem('mishu-progress', JSON.stringify(P)); } catch (e) {} };
+let S = load('mishu', DEF), P = load('mishu-progress', PDEF), T = load('mishu-time', TDEF);
+const save = () => { try { localStorage.setItem('mishu', JSON.stringify(S)); localStorage.setItem('mishu-progress', JSON.stringify(P)); localStorage.setItem('mishu-time', JSON.stringify(T)); } catch (e) {} };
 const SENS = { quiet: 0.010, normal: 0.018, noisy: 0.035 };
 
 /* ---------- voices ---------- */
@@ -27,26 +28,26 @@ const VOICES = [
   { id: 'alien',   icon: '👽', pitch: 1.6, ring: 35, flange: true },
 ];
 
-/* ---------- worlds (stages) ---------- */
-const PER = 20; // stars per new world
+/* ---------- places (all open from the start: nothing to earn or unlock) ---------- */
 const WORLDS = [
-  { id: 'home',   icon: '🏠', game: ['🫧'], voices: ['squeaky', 'chip', 'baby', 'giant'], hat: '🎀', decor: [] },
-  { id: 'garden', icon: '🌳', game: ['🦋'], voices: ['robot', 'echo'], hat: '🎩',
-    decor: [['🌳', 10, 50, 96], ['🌷', 28, 60, 40], ['🌼', 72, 61, 36], ['🌻', 90, 54, 60], ['☀️', 82, 14, 64], ['🐝', 24, 24, 30], ['☁️', 50, 12, 56]] },
-  { id: 'beach',  icon: '🏖️', game: ['🐠', '🐟', '🐡'], voices: ['under', 'jelly'], hat: '👒',
-    decor: [['🌴', 9, 44, 110], ['☀️', 82, 12, 64], ['⛵', 64, 46, 42], ['🐚', 84, 84, 34], ['🦀', 14, 86, 40], ['🐬', 40, 50, 34]] },
-  { id: 'space',  icon: '🚀', game: ['⭐', '🌟'], voices: ['monster', 'alien'], hat: '👑',
-    decor: [['🪐', 78, 16, 70], ['🌙', 14, 14, 56], ['🚀', 88, 46, 52], ['✨', 32, 26, 30], ['🛸', 46, 34, 40], ['🌍', 12, 48, 44]] },
-  { id: 'party',  icon: '🎉', game: ['🎈'], voices: [], hat: '🧢',
-    decor: [['🎈', 8, 24, 60], ['🎈', 90, 30, 60], ['🎁', 12, 80, 46], ['🎊', 80, 14, 50], ['🧁', 86, 80, 40], ['🎉', 30, 12, 40]] },
+  { id: 'home',   icon: '🏠', hat: '🎀', decor: [] },
+  { id: 'garden', icon: '🌳', hat: '🎩',
+    decor: [['🌳', 10, 50, 96], ['🌷', 28, 60, 40], ['🌼', 72, 61, 36], ['🌻', 90, 54, 60], ['☀️', 82, 14, 64], ['☁️', 50, 12, 56]] },
+  { id: 'beach',  icon: '🏖️', hat: '👒',
+    decor: [['🌴', 9, 44, 110], ['☀️', 82, 12, 64], ['⛵', 64, 46, 42], ['🐚', 84, 84, 34], ['🦀', 14, 86, 40]] },
+  { id: 'space',  icon: '🚀', hat: '👑',
+    decor: [['🪐', 78, 16, 70], ['🌙', 14, 14, 56], ['🚀', 88, 46, 52], ['🌍', 12, 48, 44]] },
+  { id: 'party',  icon: '🎈', hat: '🧢',
+    decor: [['🎈', 8, 24, 60], ['🎈', 90, 30, 60], ['🧁', 86, 80, 40]] },
 ];
-const unlockedVoices = () => WORLDS.slice(0, P.unlocked + 1).flatMap(w => w.voices);
-const unlockedHats = () => WORLDS.slice(0, P.unlocked + 1).map(w => w.hat);
-const VOICE = () => VOICES.find(v => v.id === P.voice && unlockedVoices().includes(v.id)) || VOICES[0];
+const VOICE = () => VOICES.find(v => v.id === P.voice) || VOICES[0];
 
 /* ---------- audio ---------- */
 let ctx, master, voiceBus, analyser, talkGain, stream, proc;
 let state = 'off';            // off | listen | record | play
+let talking = false;          // Mishu is speaking (text-to-speech)
+let learnOn = false;          // a lesson is running
+let heardHook = null;         // a lesson is waiting for the child to speak
 let busyUntil = 0;            // mic ignored until then (own sounds)
 let actUntil = 0;             // no new action until then
 let lastActive = performance.now();
@@ -82,7 +83,7 @@ function onMic(e) {
   const ms = d.length / ctx.sampleRate * 1000;
   const now = performance.now();
   voiceBtn.classList.toggle('on', S.mic === 'on' && state !== 'off');
-  if (S.mic !== 'on' || state === 'off' || state === 'play' || now < busyUntil) {
+  if (S.mic !== 'on' || state === 'off' || state === 'play' || now < busyUntil || talking || (learnOn && !heardHook)) {
     ring.length = 0; loudRun = 0; if (state === 'record') { state = 'listen'; endHear(); } return;
   }
   const thr = Math.max(SENS[S.sens] || SENS.normal, floor * 3);
@@ -112,6 +113,7 @@ function finishRecording(chunkMs) {
   for (const p of parts) { data.set(p, o); o += p.length; }
   const f = Math.min(400, len >> 3);
   for (let i = 0; i < f; i++) { data[i] *= i / f; data[len - 1 - i] *= i / f; }
+  if (heardHook) { const h = heardHook; heardHook = null; state = 'listen'; h(data); return; }
   playVoice(data, true);
 }
 
@@ -190,7 +192,7 @@ function buildFx(v, src, dest) {
 }
 
 let lastClip = null;
-function playVoice(data, fresh) {
+function playVoice(data, fresh, onDone) {
   if (fresh) lastClip = data;
   const v = VOICE();
   const pace = (parseFloat(S.pace) || 1.2) * (v.pace || 1);
@@ -206,10 +208,10 @@ function playVoice(data, fresh) {
     setTimeout(() => {
       chain.stop(); if (cur === 'talk') pose(null);
       busyUntil = performance.now() + 450; state = stream ? 'listen' : 'off';
+      if (onDone) onDone();
     }, chain.tail * 1000);
   };
   src.start();
-  if (fresh) addStars(1);
 }
 window.__mishuPlay = d => playVoice(d, true); // test hook
 
@@ -292,20 +294,13 @@ function munch(n = 4) { const t = ctx.currentTime; for (let i = 0; i < n; i++) n
 function slurp(n = 3) { const t = ctx.currentTime; for (let i = 0; i < n; i++) noise(t + i * 0.42, 0.3, 500, 6, 0.6, 2200); busy(n * 0.42); }
 function boing() { const t = ctx.currentTime; const o = blip(180, t, 0.35, 0.5, 'sine', master); o.frequency.exponentialRampToValueAtTime(700, t + 0.3); busy(0.4); }
 function bonk() { const t = ctx.currentTime; const o = blip(320, t, 0.18, 0.5, 'square', master); o.frequency.exponentialRampToValueAtTime(90, t + 0.15); busy(0.3); }
-function popSnd() { const t = ctx.currentTime; const o = blip(rnd(600, 1000), t, 0.09, 0.45, 'square', master); o.frequency.exponentialRampToValueAtTime(140, t + 0.08); noise(t, 0.06, 2500, 1, 0.4); busy(0.2); }
-function bang() { const t = ctx.currentTime; noise(t, 0.35, 900, 0.6, 1); const o = blip(140, t, 0.25, 0.8, 'sine', master); o.frequency.exponentialRampToValueAtTime(40, t + 0.25); busy(0.5); }
+function bang() { const t = ctx.currentTime; noise(t, 0.25, 900, 0.6, 0.45); const o = blip(140, t, 0.2, 0.35, 'sine', master); o.frequency.exponentialRampToValueAtTime(40, t + 0.2); busy(0.5); } // soft pop, never a loud startle
 function brr() { const t = ctx.currentTime; for (let i = 0; i < 8; i++) blip(isBoy() ? 260 : 330, t + i * 0.07, 0.06, 0.35, 'sawtooth'); busy(0.7); }
 function drumHit(t, low) {
   const o = blip(low ? 110 : 190, t, 0.2, 0.9, 'sine', master); o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
   noise(t, 0.06, low ? 400 : 3000, 1, 0.35);
 }
 function inflate(sec) { noise(ctx.currentTime, sec, 300, 3, 0.25, 1500); busy(sec); }
-function fanfare() {
-  const t = ctx.currentTime;
-  [523, 659, 784, 1047].forEach((f, i) => { blip(f, t + i * 0.13, 0.16, 0.35, 'triangle', master); blip(f * 2, t + i * 0.13, 0.12, 0.08, 'square', master); });
-  [523, 659, 784].forEach(f => blip(f, t + 0.6, 0.9, 0.22, 'triangle', master));
-  busy(1.6);
-}
 function lullaby() {
   const t = ctx.currentTime + 0.1;
   [784, 659, 698, 587, 659, 523].forEach((f, i) => blip(f, t + i * 0.45, 0.5, 0.12, 'sine', master));
@@ -332,7 +327,7 @@ function song() {
 }
 
 /* ---------- poses ---------- */
-const POSES = ['listen','talk','ouch','giggle','happy','jump','wave','eat','eat-done','play','sing','sleep','hot','shiver','blow'];
+const POSES = ['listen','talk','speak','ouch','giggle','happy','jump','wave','eat','eat-done','play','sing','sleep','hot','shiver','blow'];
 let cur = null, poseTimer = 0;
 function pose(name, ms) {
   clearTimeout(poseTimer);
@@ -370,8 +365,9 @@ function look(x, y) {
 /* ---------- effects ---------- */
 function anchor(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 const mouthPt = () => anchor($('#mouthAnchor'));
-function burst(emoji, x, y, n = 5) {
-  for (let i = 0; i < n; i++) {
+// One small, calm reaction only: no cascades of hearts/stars to chase.
+function burst(emoji, x, y) {
+  for (let i = 0; i < 1; i++) {
     const s = document.createElement('span');
     s.className = 'pop'; s.textContent = Array.isArray(emoji) ? emoji[i % emoji.length] : emoji;
     s.style.left = (x + (Math.random() - 0.5) * 80) + 'px'; s.style.top = (y + (Math.random() - 0.5) * 40) + 'px';
@@ -379,16 +375,6 @@ function burst(emoji, x, y, n = 5) {
     s.style.animationDelay = (i * 0.09) + 's';
     s.addEventListener('animationend', () => s.remove());
     fx.appendChild(s);
-  }
-}
-function confetti(n = 40) {
-  for (let i = 0; i < n; i++) {
-    const s = document.createElement('span'); s.className = 'confetti';
-    s.textContent = pick(['🎉', '✨', '⭐', '🎊', '💖', '🌈']);
-    s.style.left = rnd(0, 100) + 'vw'; s.style.setProperty('--dur', rnd(2, 3.6) + 's'); s.style.setProperty('--rot', rnd(-540, 540) + 'deg');
-    s.style.animationDelay = rnd(0, 0.8) + 's';
-    s.addEventListener('animationend', () => s.remove());
-    document.body.appendChild(s);
   }
 }
 function item(emoji, x, y, size = 64) {
@@ -405,40 +391,11 @@ function flyTo(emoji, done) {
   setTimeout(() => done(s), 650);
 }
 
-/* ---------- stars + worlds ---------- */
-function paintStars() {
-  $('#starCount').textContent = P.stars;
-  const last = P.unlocked >= WORLDS.length - 1;
-  const frac = last ? 1 : Math.min(1, (P.stars - P.unlocked * PER) / PER);
-  $('#starBar').style.width = (Math.max(0, frac) * 100) + '%';
-}
-function addStars(n, x, y) {
-  const pill = $('#starPill');
-  if (x === undefined) { const m = mouthPt(); x = m.x; y = m.y - 60; }
-  const s = document.createElement('span'); s.className = 'starfly'; s.textContent = '⭐';
-  s.style.left = x + 'px'; s.style.top = y + 'px'; document.body.appendChild(s);
-  const t = anchor(pill.querySelector('.st'));
-  requestAnimationFrame(() => requestAnimationFrame(() => { s.style.left = t.x + 'px'; s.style.top = t.y + 'px'; s.style.transform = 'translate(-50%,-50%) scale(.7)'; }));
-  setTimeout(() => {
-    s.remove(); P.stars += n; pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump');
-    blip(1320, ctx.currentTime, 0.08, 0.15, 'triangle', master);
-    if (P.unlocked < WORLDS.length - 1 && P.stars >= (P.unlocked + 1) * PER) { P.unlocked++; save(); paintStars(); setTimeout(() => celebrate(P.unlocked), 700); }
-    save(); paintStars();
-  }, 720);
-}
-function celebrate(i) {
-  const w = WORLDS[i];
-  confetti(46); fanfare(); pose('jump happy', 900);
-  $('#partyIcon').textContent = w.icon;
-  $('#partyGifts').textContent = [...w.voices.map(id => VOICES.find(v => v.id === id).icon), w.hat].join('');
-  $('#party').hidden = false;
-  $('#partyGo').onclick = () => { $('#party').hidden = true; setWorld(i); };
-}
+/* ---------- places ---------- */
 function setWorld(i) {
-  P.world = Math.max(0, Math.min(P.unlocked, i)); save();
+  P.world = Math.max(0, Math.min(WORLDS.length - 1, i | 0)); save();
   const w = WORLDS[P.world];
   document.body.dataset.world = w.id;
-  $('#gameBtn').textContent = w.game[0];
   const dec = $('#decor'); dec.innerHTML = '';
   for (const [e, l, t, sz] of w.decor) {
     const s = document.createElement('span'); s.textContent = e;
@@ -451,10 +408,8 @@ function openMap() {
   const box = $('#worlds'); box.innerHTML = '';
   WORLDS.forEach((w, i) => {
     const b = document.createElement('button'); b.textContent = w.icon;
-    if (i > P.unlocked) b.classList.add('locked');
     if (i === P.world) b.classList.add('here');
     b.onclick = () => {
-      if (i > P.unlocked) { b.classList.add('nope'); setTimeout(() => b.classList.remove('nope'), 400); bonk(); return; }
       $('#map').hidden = true; setWorld(i); if (ctx) { boing(); pose('jump happy', 800); }
     };
     box.appendChild(b);
@@ -471,22 +426,13 @@ function openTray(name) {
   const inner = $('#tray .tray-inner'); inner.innerHTML = '';
   let items = [];
   if (name === 'food') items = [['🥛', 'milk'], [isBoy() ? '🍪' : '🐟', 'fish'], ['🍌', 'banana'], ['🍦', 'icecream'], ['🎂', 'cake'], ['🌶️', 'chili']];
-  if (name === 'toys') items = [[isBoy() ? '⚽' : '🧶', 'yarn'], ['🥁', 'drum'], ['🪶', 'feather'], ['🎁', 'gift'], ['🎈', 'balloon'], ['🎵', 'song']];
-  if (name === 'hats') {
-    const have = unlockedHats();
-    items = [['🚫', 'hat:', false, P.hat === '']].concat(WORLDS.map(w => [w.hat, 'hat:' + w.hat, !have.includes(w.hat), P.hat === w.hat]));
-  }
-  if (name === 'voices') {
-    const have = unlockedVoices();
-    items = VOICES.map(v => [v.icon, 'voice:' + v.id, !have.includes(v.id), VOICE().id === v.id]);
-  }
-  for (const [emoji, act, isLocked, sel] of items) {
+  if (name === 'toys') items = [[isBoy() ? '⚽' : '🧶', 'yarn'], ['🥁', 'drum'], ['🪶', 'feather'], ['🎈', 'balloon'], ['🎵', 'song']];
+  if (name === 'hats') items = [['🚫', 'hat:', P.hat === '']].concat(WORLDS.map(w => [w.hat, 'hat:' + w.hat, P.hat === w.hat]));
+  if (name === 'voices') items = VOICES.map(v => [v.icon, 'voice:' + v.id, VOICE().id === v.id]);
+  for (const [emoji, act, sel] of items) {
     const b = document.createElement('button'); b.textContent = emoji;
-    if (isLocked) b.classList.add('locked'); if (sel) b.classList.add('sel');
-    b.onclick = () => {
-      if (isLocked) { b.classList.add('nope'); setTimeout(() => b.classList.remove('nope'), 400); if (ctx) bonk(); return; }
-      closeTray(); doAct(act);
-    };
+    if (sel) b.classList.add('sel');
+    b.onclick = () => { closeTray(); doAct(act); };
     inner.appendChild(b);
   }
   $('#tray').hidden = false;
@@ -498,7 +444,7 @@ function doAct(act) {
   wake();
   if (act.startsWith('hat:')) return setHat(act.slice(4));
   if (act.startsWith('voice:')) return setVoice(act.slice(6));
-  if (locked() || gameOn) return;
+  if (locked()) return;
   ACTS[act]();
 }
 function setHat(h) {
@@ -517,19 +463,19 @@ const ACTS = {
     hold(3.4);
     flyTo('🥛', s => {
       pose('eat'); slurp(3);
-      setTimeout(() => { s.remove(); pose('eat-done happy', 1600); meow({ f: 480, dur: 0.5 }); purr(1.2); const m = mouthPt(); burst(['💗', '🥛'], m.x, m.y - 40, 5); addStars(1); }, 1300);
+      setTimeout(() => { s.remove(); pose('eat-done happy', 1600); meow({ f: 480, dur: 0.5 }); purr(1.2); const m = mouthPt(); burst(['💗', '🥛'], m.x, m.y - 40, 5); }, 1300);
     });
   },
   fish() { eatThing(isBoy() ? '🍪' : '🐟', () => { meow({ f: 420, dur: 0.7, end: 0.7 }); return ['😋', '💗']; }); },
   banana() { eatThing('🍌', () => { meow({ f: 560, dur: 0.5, end: 1.2 }); return ['🍌', '😋']; }); },
-  cake() { eatThing('🎂', () => { fanfare(); confetti(18); return ['🎉', '💖']; }); },
+  cake() { eatThing('🎂', () => { meow({ f: 500, dur: 0.6 }); return ['💖']; }); },
   icecream() {
     hold(4);
     flyTo('🍦', s => {
       pose('eat'); slurp(2);
       setTimeout(() => {
         s.remove(); pose('shiver', 1500); brr(); const m = mouthPt(); burst('❄️', m.x, m.y - 80, 6);
-        setTimeout(() => { pose('happy', 900); meow({ f: 520, dur: 0.4 }); addStars(1); }, 1600);
+        setTimeout(() => { pose('happy', 900); meow({ f: 520, dur: 0.4 }); }, 1600);
       }, 900);
     });
   },
@@ -540,7 +486,7 @@ const ACTS = {
       setTimeout(() => {
         s.remove(); pose('hot', 2000); meow({ f: 900, dur: 0.9, end: 1.4 });
         let k = 0; const iv = setInterval(() => { const m = mouthPt(); burst('🔥', m.x, m.y, 2); if (++k > 5) clearInterval(iv); }, 300);
-        setTimeout(() => { flyTo('🥛', g => { pose('eat'); slurp(2); setTimeout(() => { g.remove(); pose('happy', 900); addStars(1); }, 800); }); }, 2000);
+        setTimeout(() => { flyTo('🥛', g => { pose('eat'); slurp(2); setTimeout(() => { g.remove(); pose('happy', 900); }, 800); }); }, 2000);
       }, 700);
     });
   },
@@ -556,7 +502,7 @@ const ACTS = {
       let n = 0; const t = setInterval(() => { boing(); b.style.top = (y - (n % 2 ? 0 : 50)) + 'px'; if (++n >= 5) clearInterval(t); }, 300);
       setTimeout(() => {
         b.style.top = y + 'px'; b.classList.add('spin'); b.style.left = (window.innerWidth + 80) + 'px';
-        pose('happy', 1200); meow({ f: 600, dur: 0.45 }); addStars(1);
+        pose('happy', 1200); meow({ f: 600, dur: 0.45 });
         setTimeout(() => b.remove(), 800);
       }, 1700);
     }, 720);
@@ -572,7 +518,7 @@ const ACTS = {
       setTimeout(() => { d.style.transform = 'translate(-50%,-50%) scale(1.15)'; setTimeout(() => d.style.transform = '', 100); }, i * 240 + 50);
     });
     busy(2.6);
-    setTimeout(() => { d.remove(); pose('happy', 1000); meow({ f: 640, dur: 0.4 }); burst(['🎶', '⭐'], r.left + r.width / 2, r.top + r.height * 0.5, 4); addStars(1); }, 2500);
+    setTimeout(() => { d.remove(); pose('happy', 1000); meow({ f: 640, dur: 0.4 }); burst(['🎶', '⭐'], r.left + r.width / 2, r.top + r.height * 0.5, 4); }, 2500);
   },
   feather() {
     hold(2.8);
@@ -580,24 +526,7 @@ const ACTS = {
     const f = item('🪶', r.left + r.width / 2, r.top + r.height * 0.78, 70);
     let k = 0; const iv = setInterval(() => { f.style.transform = `translate(-50%,-50%) rotate(${k++ % 2 ? 30 : -30}deg)`; }, 140);
     pose('giggle'); giggleSnd(); setTimeout(giggleSnd, 900);
-    setTimeout(() => { clearInterval(iv); f.remove(); pose('happy', 900); burst(['😆', '💗'], r.left + r.width / 2, r.top + r.height * 0.6, 4); addStars(1); }, 2000);
-  },
-  gift() {
-    hold(3.6);
-    const r = kitty.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height * 0.82;
-    const g = item('🎁', x, y, 96);
-    let k = 0; const iv = setInterval(() => { g.style.transform = `translate(-50%,-50%) rotate(${k++ % 2 ? 12 : -12}deg)`; }, 110);
-    pose('listen');
-    setTimeout(() => {
-      clearInterval(iv); g.remove(); popSnd(); boing();
-      const s = document.createElement('div'); s.className = 'surprise';
-      s.textContent = pick(['🦄', '🌈', '🐣', '🧸', '🍭', '🐶', '🦖', '🚂', '🐘', '🦋']);
-      s.style.left = x + 'px'; s.style.top = (y - 60) + 'px'; fx.appendChild(s);
-      requestAnimationFrame(() => requestAnimationFrame(() => s.style.transform = 'translate(-50%,-50%) scale(1)'));
-      pose('jump happy', 900); meow({ f: 700, dur: 0.6, end: 1.3, delay: 0.1 }); confetti(14);
-      setTimeout(() => { s.style.opacity = 0; setTimeout(() => s.remove(), 400); addStars(1); }, 1900);
-    }, 1200);
+    setTimeout(() => { clearInterval(iv); f.remove(); pose('happy', 900); burst(['😆', '💗'], r.left + r.width / 2, r.top + r.height * 0.6, 4); }, 2000);
   },
   balloon() {
     hold(4.2);
@@ -608,7 +537,7 @@ const ACTS = {
     setTimeout(() => {
       clearInterval(iv); b.remove(); bang(); burst(['💥', '✨'], m.x, m.y - 50, 5);
       pose('ouch', 800);
-      setTimeout(() => { pose('giggle', 1100); giggleSnd(); addStars(1); }, 850);
+      setTimeout(() => { pose('giggle', 1100); giggleSnd(); }, 850);
     }, 1900);
   },
   song() {
@@ -616,7 +545,7 @@ const ACTS = {
     const total = song(); hold(total);
     const r = kitty.getBoundingClientRect();
     const ni = setInterval(() => burst(['🎵', '🎶'], r.left + r.width * (0.25 + Math.random() * 0.5), r.top + r.height * 0.2, 1), 450);
-    setTimeout(() => { clearInterval(ni); pose('happy', 900); addStars(1); }, total * 1000);
+    setTimeout(() => { clearInterval(ni); pose('happy', 900); }, total * 1000);
   },
 };
 function eatThing(emoji, after) {
@@ -624,39 +553,10 @@ function eatThing(emoji, after) {
   flyTo(emoji, s => {
     pose('eat'); munch(4); let k = 0;
     const shrink = setInterval(() => { s.style.transform = `translate(-50%,-50%) scale(${0.8 - (++k) * 0.18})`; }, 320);
-    setTimeout(() => { clearInterval(shrink); s.remove(); pose('eat-done happy', 1500); const m = mouthPt(); burst(after(), m.x, m.y - 40, 4); addStars(1); }, 1300);
+    setTimeout(() => { clearInterval(shrink); s.remove(); pose('eat-done happy', 1500); const m = mouthPt(); burst(after(), m.x, m.y - 40, 4); }, 1300);
   });
 }
 
-/* ---------- mini-game: things float up, tap to pop ---------- */
-let gameOn = false;
-function startGame() {
-  if (!ctx || gameOn || locked()) return;
-  closeTray(); wake(); gameOn = true;
-  const w = WORLDS[P.world]; let spawned = 0;
-  pose('happy', 800); meow({ f: 640, dur: 0.5 });
-  const iv = setInterval(() => {
-    if (spawned++ >= 14) { clearInterval(iv); setTimeout(endGame, 5500); return; }
-    const g = document.createElement('div'); g.className = 'gitem';
-    const sp = document.createElement('span'); sp.textContent = pick(w.game); g.appendChild(sp);
-    g.style.left = rnd(14, 86) + '%';
-    g.style.setProperty('--dur', rnd(5.5, 7.5) + 's'); sp.style.setProperty('--dx', rnd(-40, 40) + 'px'); sp.style.setProperty('--sw', rnd(1.2, 2.2) + 's');
-    g.addEventListener('animationend', () => g.remove());
-    g.addEventListener('pointerdown', e => {
-      e.stopPropagation();
-      const r = g.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      g.remove(); popSnd(); burst(['✨', '💫'], x, y, 3);
-      if (!busyPose()) pose('happy', 500);
-      if (Math.random() < 0.3) meow({ f: rnd(560, 820), dur: 0.3, end: 1.2 });
-      addStars(1, x, y);
-    });
-    gameLayer.appendChild(g);
-  }, 850);
-}
-function endGame() {
-  gameOn = false; gameLayer.innerHTML = '';
-  fanfare(); pose('jump happy', 900); confetti(20);
-}
 
 /* ---------- sleep (idle or lights off) ---------- */
 let zzzTimer = 0, sleeping = false;
@@ -680,7 +580,7 @@ function wake() {
   pose('jump happy', 900);
 }
 setInterval(() => {
-  if (state !== 'off' && !sleeping && cur === null && !gameOn && performance.now() - lastActive > 60000) startSleep(false);
+  if (state !== 'off' && !sleeping && cur === null && !learnOn && performance.now() - lastActive > 60000) startSleep(false);
 }, 2000);
 $('#night').addEventListener('pointerdown', e => { e.stopPropagation(); wake(); });
 
@@ -706,7 +606,6 @@ function pet(x, y) {
   if (now - lastPet < 1400 || locked()) return;
   lastPet = now; wake();
   purr(1.3); pose('happy', 1400); burst('💗', x, y - 20, 3);
-  addStars(1, x, y);
 }
 kitty.addEventListener('pointerdown', e => {
   closeTray(); look(e.clientX, e.clientY);
@@ -729,8 +628,8 @@ document.addEventListener('pointermove', e => { if (!down) look(e.clientX, e.cli
 /* ---------- wiring ---------- */
 $$('[data-tray]').forEach(b => b.addEventListener('click', () => { if (ctx) { wake(); openTray(b.dataset.tray); } }));
 voiceBtn.addEventListener('click', () => { if (ctx) openTray('voices'); });
-$('#gameBtn').addEventListener('click', startGame);
-$('#sleepBtn').addEventListener('click', () => { if (!ctx || gameOn) return; if (sleeping) wake(); else { hold(1); startSleep(true); } });
+$('#learnBtn').addEventListener('click', () => { if (ctx && !learnOn) { wake(); openLearnMenu(); } });
+$('#sleepBtn').addEventListener('click', () => { if (!ctx || learnOn) return; if (sleeping) wake(); else { hold(1); startSleep(true); } });
 $('#mapBtn').addEventListener('click', openMap);
 $('#mapClose').addEventListener('click', () => $('#map').hidden = true);
 $('#room').addEventListener('pointerdown', closeTray);
@@ -747,7 +646,7 @@ function setWho(w) {
   $('#swap').textContent = isBoy() ? '🐱' : '👦🏽';
 }
 $('#swap').addEventListener('click', () => {
-  if (!ctx || locked() || gameOn) return;
+  if (!ctx || locked() || learnOn) return;
   wake(); closeTray(); setWho(isBoy() ? 'cat' : 'boy');
   pose('jump', 750); meow({ f: 600, dur: 0.5 });
 });
@@ -761,9 +660,11 @@ $$('.go').forEach(btn => btn.addEventListener('click', async () => {
     if (!stream || stream.getAudioTracks().every(t => t.readyState === 'ended')) await initMic();
     else state = 'listen';
     $('#start').hidden = true;
+    playing = true; tickLast = performance.now();
+    unlockSpeech();
   } catch (err) {
     msg.innerHTML = 'I can\'t hear you yet. To let me listen, a grown-up can allow the <b>Microphone</b> in iPhone Settings → Apps → Safari → Microphone. <br><br>Tap a friend again to play without talking.';
-    if (msg.dataset.tried) { $('#start').hidden = true; state = 'off'; }
+    if (msg.dataset.tried) { $('#start').hidden = true; state = 'off'; playing = true; tickLast = performance.now(); unlockSpeech(); }
     msg.dataset.tried = '1';
   }
   keepAwake();
@@ -782,28 +683,260 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume(); });
 
-/* grown-up settings: hold the gear */
-const gear = $('#gear'); let holdT = 0;
-gear.addEventListener('pointerdown', () => { gear.classList.add('holding'); holdT = setTimeout(openSettings, 1500); });
-['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => gear.addEventListener(ev, () => { clearTimeout(holdT); gear.classList.remove('holding'); }));
-function paintSettings() {
-  $$('.seg[data-key]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', S[seg.dataset.key] === b.dataset.v)));
+/* ---------- Mishu speaks (iPhone's built-in voice, works offline) ---------- */
+function pickTtsVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const en = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  const want = isBoy() ? ['Rishi', 'Daniel', 'Aaron', 'Arthur'] : ['Veena', 'Samantha', 'Karen', 'Tessa', 'Moira'];
+  return en.find(v => v.lang === 'en-IN' && want.some(n => v.name.includes(n)))
+      || en.find(v => want.some(n => v.name.includes(n)))
+      || en.find(v => v.lang === 'en-IN') || en[0] || null;
 }
-function openSettings() { gear.classList.remove('holding'); closeTray(); paintSettings(); $('#settings').hidden = false; }
+function unlockSpeech() { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+function say(text, rate = 0.8) {
+  return new Promise(res => {
+    if (!('speechSynthesis' in window)) { setTimeout(res, 600 + text.length * 50); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickTtsVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-IN';
+    u.rate = rate; u.pitch = isBoy() ? 1.35 : 1.6; u.volume = 1;
+    talking = true; pose('speak', 0);
+    let done = false;
+    const fin = () => { if (done) return; done = true; talking = false; if (cur === 'speak') pose(null); busyUntil = performance.now() + 500; res(); };
+    u.onend = fin; u.onerror = fin;
+    setTimeout(fin, 2500 + text.length * 140); // safety net if the end event never comes
+    speechSynthesis.speak(u);
+  });
+}
+function listenFor(ms) {
+  return new Promise(res => {
+    if (!stream || S.mic !== 'on') { setTimeout(() => res(null), 1500); return; }
+    pose('listen', 0);
+    const check = () => {
+      if (!heardHook) return;
+      if (state === 'record') { setTimeout(check, 400); return; }
+      heardHook = null; if (cur === 'listen') pose(null); res(null);
+    };
+    heardHook = d => { if (cur === 'listen') pose(null); res(d); };
+    setTimeout(check, ms);
+  });
+}
+const playBack = d => new Promise(res => playVoice(d, false, res));
+
+/* ---------- Learn corner: ABC, counting, rhymes (no points, no prizes) ---------- */
+const ABC = [['A','apple','🍎'],['B','ball','⚽'],['C','cat','🐱'],['D','dog','🐶'],['E','elephant','🐘'],['F','fish','🐟'],['G','grapes','🍇'],['H','house','🏠'],['I','ice cream','🍦'],['J','juice','🧃'],['K','kite','🪁'],['L','lion','🦁'],['M','mango','🥭'],['N','nest','🪺'],['O','orange','🍊'],['P','parrot','🦜'],['Q','queen','👸'],['R','rabbit','🐰'],['S','sun','☀️'],['T','tiger','🐯'],['U','umbrella','☂️'],['V','van','🚐'],['W','watch','⌚'],['X','Xmas tree','🎄'],['Y','yo-yo','🪀'],['Z','zebra','🦓']];
+const NUM = ['zero','one','two','three','four','five','six','seven','eight','nine','ten'];
+const THINGS = [['🍎','apples'],['🍌','bananas'],['🐟','fish'],['🚗','cars'],['🎈','balloons'],['🐶','puppies'],['🌸','flowers'],['🦆','ducks'],['🥭','mangoes'],['🐘','elephants']];
+// Traditional rhymes, centuries old and free to use.
+const RHYMES = [
+  { icon: '⭐', title: 'Twinkle, twinkle, little star', lines: ['Twinkle, twinkle, little star,', 'How I wonder what you are!', 'Up above the world so high,', 'Like a diamond in the sky.', 'Twinkle, twinkle, little star,', 'How I wonder what you are!'] },
+  { icon: '🐑', title: 'Baa, baa, black sheep', lines: ['Baa, baa, black sheep,', 'Have you any wool?', 'Yes sir, yes sir,', 'Three bags full!', 'One for the master,', 'And one for the dame,', 'And one for the little boy', 'Who lives down the lane.'] },
+  { icon: '🥚', title: 'Humpty Dumpty', lines: ['Humpty Dumpty sat on a wall,', 'Humpty Dumpty had a great fall.', "All the king's horses and all the king's men", "Couldn't put Humpty together again."] },
+  { icon: '🪣', title: 'Jack and Jill', lines: ['Jack and Jill went up the hill', 'To fetch a pail of water.', 'Jack fell down and broke his crown,', 'And Jill came tumbling after.'] },
+  { icon: '🕰️', title: 'Hickory, dickory, dock', lines: ['Hickory, dickory, dock,', 'The mouse ran up the clock.', 'The clock struck one,', 'The mouse ran down,', 'Hickory, dickory, dock.'] },
+  { icon: '🚣', title: 'Row, row, row your boat', lines: ['Row, row, row your boat,', 'Gently down the stream.', 'Merrily, merrily, merrily, merrily,', 'Life is but a dream.'] },
+  { icon: '🐏', title: 'Mary had a little lamb', lines: ['Mary had a little lamb,', 'Its fleece was white as snow.', 'And everywhere that Mary went,', 'The lamb was sure to go.'] },
+  { icon: '🐄', title: 'Hey diddle diddle', lines: ['Hey diddle diddle,', 'The cat and the fiddle,', 'The cow jumped over the moon.', 'The little dog laughed to see such fun,', 'And the dish ran away with the spoon.'] },
+  { icon: '🌧️', title: 'Rain, rain, go away', lines: ['Rain, rain, go away,', 'Come again another day.', 'Little Johnny wants to play.', 'Rain, rain, go away.'] },
+  { icon: '🧁', title: 'Pat-a-cake', lines: ["Pat-a-cake, pat-a-cake, baker's man,", 'Bake me a cake as fast as you can.', 'Roll it, and pat it, and mark it with B,', 'And put it in the oven for baby and me.'] },
+];
+const PRAISE = ['Well done!', 'Lovely try!', 'You said it!', 'Nice talking!', 'Very good!'];
+
+let learnTok = 0, nextRes = null;
+const card = $('#learnCard');
+function showCard(html) { card.innerHTML = html; card.hidden = false; }
+function startLearn() {
+  closeTray(); wake(); learnOn = true; hold(0);
+  $('#toys').hidden = true; $('#learnBar').hidden = false;
+  return ++learnTok;
+}
+function endLearn() {
+  learnTok++; learnOn = false; heardHook = null; nextRes = null;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  talking = false; card.hidden = true; card.innerHTML = '';
+  $('#learnBar').hidden = true; $('#toys').hidden = false;
+  pose('happy', 800);
+}
+const alive = tok => tok === learnTok && learnOn;
+// The child sets the pace: ▶️ next, 🔁 again. Moves on by itself after a calm pause.
+function waitNext(ms = 7000) {
+  return new Promise(res => { nextRes = res; setTimeout(() => { if (nextRes === res) { nextRes = null; res('next'); } }, ms); });
+}
+$('#lNext').addEventListener('click', () => { if (nextRes) { const r = nextRes; nextRes = null; r('next'); } });
+$('#lAgain').addEventListener('click', () => { if (nextRes) { const r = nextRes; nextRes = null; r('again'); } });
+$('#lClose').addEventListener('click', endLearn);
+
+function openLearnMenu() {
+  closeTray(); trayName = 'learn';
+  const inner = $('#tray .tray-inner'); inner.innerHTML = '';
+  for (const [emoji, fn] of [['🔤', runABC], ['🔢', runCount], ['🎶', openRhymes]]) {
+    const b = document.createElement('button'); b.textContent = emoji; b.className = 'wide';
+    b.onclick = () => { closeTray(); fn(); };
+    inner.appendChild(b);
+  }
+  $('#tray').hidden = false; $('#learnBtn').classList.add('open');
+}
+function openRhymes() {
+  trayName = 'rhymes';
+  const inner = $('#tray .tray-inner'); inner.innerHTML = '';
+  RHYMES.forEach((r, i) => {
+    const b = document.createElement('button'); b.textContent = r.icon; b.setAttribute('aria-label', r.title);
+    b.onclick = () => { closeTray(); runRhyme(i); };
+    inner.appendChild(b);
+  });
+  $('#tray').hidden = false;
+}
+
+async function runABC() {
+  const tok = startLearn();
+  for (let k = 0; k < 5; k++) {          // five letters, then a break
+    const i = (P.abc || 0) % 26, [L, word, emo] = ABC[i];
+    let again = true;
+    while (again) {
+      showCard(`<div class="l-letter">${L}<small>${L.toLowerCase()}</small></div><div class="l-pic">${emo}</div><div class="l-word">${word}</div>`);
+      await say(`${L}.`); if (!alive(tok)) return;
+      await say(`${L} for ${word}.`); if (!alive(tok)) return;
+      await say(`Can you say ${word}?`); if (!alive(tok)) return;
+      const heard = await listenFor(7000); if (!alive(tok)) return;
+      if (heard) { await playBack(heard); if (!alive(tok)) return; pose('happy', 900); await say(`${pick(PRAISE)} ${L} for ${word}!`); }
+      else await say(`${word}!`);
+      if (!alive(tok)) return;
+      again = (await waitNext()) === 'again'; if (!alive(tok)) return;
+    }
+    P.abc = i + 1; save();
+  }
+  await say("Lovely learning! Let's rest our voice and play."); if (alive(tok)) endLearn();
+}
+
+async function runCount() {
+  const tok = startLearn();
+  for (let round = 0; round < 3; round++) {
+    const n = 1 + ((P.count || 0) % 10), [emo, word] = pick(THINGS);
+    let again = true;
+    while (again) {
+      showCard(`<div class="l-count">${Array.from({ length: n }, (_, i) => `<button class="cnt" data-i="${i}">${emo}</button>`).join('')}</div><div class="l-word" id="cntSay">&nbsp;</div>`);
+      const items = $$('#learnCard .cnt');
+      await say(`Let's count the ${n === 1 ? word.replace(/s$/, '') : word}!`); if (!alive(tok)) return;
+      for (let i = 1; i <= n; i++) {
+        items[i - 1].classList.add('lit'); $('#cntSay').textContent = i;
+        await say(NUM[i], 0.75); if (!alive(tok)) return;
+      }
+      await say(`${NUM[n]}!`); if (!alive(tok)) return;
+      // the child counts by touching each one
+      items.forEach(b => b.classList.remove('lit'));
+      await say('Now you touch and count!'); if (!alive(tok)) return;
+      let c = 0;
+      await new Promise(res => {
+        const to = setTimeout(res, 15000);
+        items.forEach(b => b.onclick = () => {
+          if (b.classList.contains('lit') || !alive(tok)) return;
+          b.classList.add('lit'); c++; $('#cntSay').textContent = c; say(NUM[c], 0.85);
+          if (c === n) { clearTimeout(to); setTimeout(res, 900); }
+        });
+      });
+      if (!alive(tok)) return;
+      pose('happy', 900); await say(c === n ? `${pick(PRAISE)} ${NUM[n]} ${n === 1 ? word.replace(/s$/, '') : word}!` : `${NUM[n]}! Good counting.`);
+      if (!alive(tok)) return;
+      again = (await waitNext()) === 'again'; if (!alive(tok)) return;
+    }
+    P.count = (P.count || 0) + 1; save();
+  }
+  await say("Super counting! Let's play now."); if (alive(tok)) endLearn();
+}
+
+async function runRhyme(idx) {
+  const tok = startLearn(), r = RHYMES[idx];
+  let again = true;
+  while (again) {
+    let spoke = 0;
+    showCard(`<div class="l-pic">${r.icon}</div><div class="l-line" id="rhymeLine">${r.title}</div>`);
+    await say(`${r.title}. Say it with me!`); if (!alive(tok)) return;
+    for (const line of r.lines) {
+      $('#rhymeLine').textContent = line;
+      await say(line, 0.78); if (!alive(tok)) return;
+      const heard = await listenFor(4500); if (!alive(tok)) return;
+      if (heard) { spoke++; pose('happy', 600); }
+    }
+    await say(spoke ? 'Well done! You said the rhyme with me!' : 'That was fun!'); if (!alive(tok)) return;
+    again = (await waitNext()) === 'again'; if (!alive(tok)) return;
+  }
+  endLearn();
+}
+
+/* ---------- play-time limit: rests after N minutes until a grown-up starts it again ---------- */
+let playing = false, tickLast = performance.now(), windingDown = false;
+const limitMs = () => (parseFloat(S.limit) || 5) * 60000;
+setInterval(() => {
+  const now = performance.now();
+  if (!playing || T.locked || document.hidden || !$('#start').hidden) { tickLast = now; return; }
+  T.used += Math.min(5000, now - tickLast); tickLast = now; save();
+  if (!windingDown && T.used > limitMs() - 30000) windDown();
+  if (T.used >= limitMs()) restNow();
+}, 1000);
+function windDown() {
+  windingDown = true;
+  document.body.classList.add('dusk');   // the room slowly turns to evening
+  if (ctx) { meow({ f: 380, dur: 1, end: 0.7 }); }
+}
+async function restNow() {
+  T.locked = true; save(); playing = false;
+  if (learnOn) endLearn();
+  closeTray(); $('#map').hidden = true; $('#settings').hidden = true;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }  // microphone fully off
+  state = 'off'; heardHook = null;
+  $('#rest').hidden = false;
+  if (ctx) {
+    startSleep(false); lullaby();
+    await say(isBoy() ? "I'm sleepy now. Bye bye! See you later." : "Mishu is sleepy now. Bye bye! See you later.", 0.75);
+    setTimeout(() => { try { ctx.suspend(); } catch (e) {} }, 2500);
+  }
+}
+function newSession() {
+  T = { used: 0, locked: false }; save(); windingDown = false;
+  document.body.classList.remove('dusk');
+  $('#rest').hidden = true;
+  sleeping = false; clearInterval(zzzTimer); pose(null);
+  $('#start').hidden = false; $('#startMsg').textContent = '';
+}
+$('#restGrown').addEventListener('click', () => askGrownUp(newSession));
+
+/* ---------- grown-up check (a sum a 3-year-old can't do) ---------- */
+function askGrownUp(onPass) {
+  const a = 3 + Math.floor(Math.random() * 7), b = 3 + Math.floor(Math.random() * 7), ans = a + b;
+  const opts = new Set([ans]); while (opts.size < 4) opts.add(ans + Math.floor(rnd(-5, 6)) || ans + 7);
+  $('#gateQ').textContent = `${a} + ${b} = ?`;
+  const box = $('#gateA'); box.innerHTML = '';
+  [...opts].sort(() => Math.random() - 0.5).forEach(o => {
+    const btn = document.createElement('button'); btn.textContent = o;
+    btn.onclick = () => { $('#gate').hidden = true; if (o === ans) onPass(); };
+    box.appendChild(btn);
+  });
+  $('#gate').hidden = false;
+}
+$('#gateClose').addEventListener('click', () => $('#gate').hidden = true);
+
+/* grown-up settings: behind the grown-up check */
+const gear = $('#gear');
+gear.addEventListener('click', () => askGrownUp(openSettings));
+function paintSettings() {
+  $$('.seg[data-key]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', String(S[seg.dataset.key]) === b.dataset.v)));
+  $('#timeUsed').textContent = `Used this session: ${Math.floor(T.used / 60000)} min ${Math.floor(T.used / 1000) % 60} s of ${S.limit} min`;
+}
+function openSettings() { closeTray(); paintSettings(); $('#settings').hidden = false; }
 $$('.seg[data-key] button').forEach(b => b.addEventListener('click', () => { S[b.parentElement.dataset.key] = b.dataset.v; save(); paintSettings(); }));
-$('#unlockAll').addEventListener('click', () => { P.unlocked = WORLDS.length - 1; P.stars = Math.max(P.stars, P.unlocked * PER); save(); paintStars(); alert('All worlds, voices and hats are unlocked.'); });
-$('#resetAll').addEventListener('click', () => { if (confirm('Start over from the first world? Stars, worlds, voices and hats go back to the start.')) { P = { ...PDEF }; save(); paintStars(); setWorld(0); setHat(''); $('#voiceIcon').textContent = VOICE().icon; } });
+$('#restNowBtn').addEventListener('click', () => { $('#settings').hidden = true; T.used = limitMs(); restNow(); });
+$('#freshTime').addEventListener('click', () => { T.used = 0; windingDown = false; document.body.classList.remove('dusk'); save(); paintSettings(); });
 $('#closeSettings').addEventListener('click', () => { $('#settings').hidden = true; });
 
 /* ---------- boot ---------- */
+if (!S.limit) { S.limit = '5'; save(); }
 setWho(S.who);
 setWorld(P.world);
 $('#hat').textContent = P.hat;
 $('#voiceIcon').textContent = VOICE().icon;
-paintStars();
+if (T.locked) $('#rest').hidden = false;      // still resting: only a grown-up can start again
 requestAnimationFrame(frame);
 blinkLoop();
-window.__mishu = { P, WORLDS, VOICES, stretch, celebrate, setWorld, startGame, ACTS, get state() { return state; } };
+window.__mishu = { get P() { return P; }, get T() { return T; }, WORLDS, VOICES, stretch, setWorld, ACTS, runABC, runCount, runRhyme, restNow, askGrownUp, get state() { return state; }, set heard(fn) { heardHook = fn; } };
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
