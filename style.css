@@ -112,6 +112,53 @@ button{font:inherit;border:0;cursor:pointer;touch-action:manipulation}
 .speak #mouthOpen{display:inline;animation:mouthtalk .24s ease-in-out infinite}
 @keyframes mouthtalk{50%{transform:scale(.9,.3)}}
 
+/* dress-up */
+.no-glasses #boyGlasses{display:none}
+.tray-inner .tabs{grid-column:1/-1;display:flex;gap:8px;padding-bottom:8px;border-bottom:2px dashed #f0dcc4}
+.tray-inner .tabs button{flex:1;height:56px;font-size:32px;background:#eef4ff}
+.tray-inner .tabs button.sel{background:#cfe0ff;box-shadow:inset 0 0 0 3px #6b93e0}
+#held{transform-box:fill-box;transform-origin:center bottom}
+.wave #held{animation:none}
+
+/* touch reactions */
+.hits *{cursor:pointer}
+#decor span{pointer-events:auto;cursor:pointer}
+.window{cursor:pointer}
+#feet{transform-origin:200px 510px}
+.boyEar{transform-box:fill-box;transform-origin:center}
+.sneeze #head{animation:sneeze .9s ease-in-out}
+@keyframes sneeze{40%{transform:rotate(-6deg) translateY(-10px)}55%{transform:rotate(4deg) translateY(16px) scale(1.04,.94)}100%{transform:none}}
+.sneeze #eyesOpen{display:none}.sneeze #eyesOuch{display:inline}
+.shy .cheek{transform:scale(1.4);opacity:1}
+.shy #head{transform:rotate(-10deg)}
+.shy #eyesOpen{display:none}.shy #eyesHappy{display:inline}
+.peek #eyesOpen{display:none}.peek #eyesSleep{display:inline}
+.peek #pawL{transform:rotate(150deg) translate(-10px,30px)}
+.peek #pawR{transform:rotate(-150deg) translate(10px,30px)}
+.hug #whole{animation:squish .7s ease-in-out 2}
+@keyframes squish{50%{transform:scale(1.06,.94)}}
+.hug #pawL{transform:rotate(60deg)}.hug #pawR{transform:rotate(-60deg)}
+.earwig #earL{animation:earw .25s ease-in-out 4}
+.earwig #earR{animation:earw .25s ease-in-out 4 reverse}
+.earwig .boyEar{animation:earb .25s ease-in-out 4}
+@keyframes earw{50%{transform:rotate(-18deg)}}
+@keyframes earb{50%{transform:scale(1.15,1.05)}}
+.ahh .mclosed{display:none}
+.ahh #mouthOpen{display:inline;transform:scale(1.25,1.4)}
+.ahh.speak #mouthOpen{animation:none}
+.toes #feet{animation:toes .2s ease-in-out 5}
+@keyframes toes{50%{transform:translateY(-6px) rotate(2deg)}}
+.calm #whole{animation:breathe2 3s ease-in-out infinite}
+@keyframes breathe2{50%{transform:scale(1.05)}}
+.calm #eyesOpen{display:none}.calm #eyesSleep{display:inline}
+.glasses #head{animation:bonk .5s}
+.hatbob #hat{animation:hatb .4s ease-in-out 3}
+@keyframes hatb{50%{transform:translateY(-14px) rotate(-6deg)}}
+#hat{transform-box:fill-box;transform-origin:center bottom}
+.look #head{transform:rotate(8deg)}
+.blink2 .eye{animation:blinks .5s ease-in-out 2}
+@keyframes blinks{50%{transform:scaleY(.08)}}
+
 /* learn corner */
 #learnCard{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 70px);margin:0 auto;max-width:440px;background:rgba(255,255,255,.95);border-radius:28px;padding:14px 16px;text-align:center;z-index:6;box-shadow:0 10px 30px rgba(0,0,0,.15);animation:trayin .25s ease-out}
 #learnCard[hidden]{display:none}
