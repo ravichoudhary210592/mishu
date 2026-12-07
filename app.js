@@ -365,7 +365,8 @@ function look(x, y) {
   const r = kitty.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height * 0.36;
   const dx = Math.max(-1, Math.min(1, (x - cx) / (r.width / 2))), dy = Math.max(-1, Math.min(1, (y - cy) / (r.height / 2)));
-  $$('.pupil').forEach(p => p.style.transform = `translate(${dx * 8}px,${dy * 8}px)`);
+  const m = isBoy() ? 4 : 8;   // the boy's eyes must stay inside his glasses
+  $$('.pupil').forEach(p => p.style.transform = `translate(${dx * m}px,${dy * m}px)`);
 }
 
 /* ---------- effects ---------- */
